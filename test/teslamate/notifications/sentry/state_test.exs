@@ -6,7 +6,7 @@ defmodule TeslaMate.Notifications.Sentry.StateTest do
   alias TeslaMate.Notifications.Sentry.State
   alias TeslaMate.Vehicles.Vehicle.Summary
 
-  defp new(opts \\ []), do: State.new(Keyword.merge([aware_cooldown: 0, panic_cooldown: 0], opts))
+  defp new(opts), do: State.new(Keyword.merge([aware_cooldown: 0, panic_cooldown: 0], opts))
 
   # Feeds a sequence of states and collects the notifications it produces.
   defp run(sequence, opts \\ []) do
