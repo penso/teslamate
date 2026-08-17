@@ -80,7 +80,7 @@ msgstr ""
 msgid "Home"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.ex:21
+#: lib/teslamate_web/live/settings_live/index.ex:29
 #: lib/teslamate_web/live/settings_live/index.html.heex:4
 #: lib/teslamate_web/templates/layout/root.html.heex:123
 #, elixir-autogen, elixir-format
@@ -322,7 +322,7 @@ msgid "Outside Temperature"
 msgstr ""
 
 #: lib/teslamate_web/live/car_live/summary.html.heex:482
-#: lib/teslamate_web/live/settings_live/index.html.heex:373
+#: lib/teslamate_web/live/settings_live/index.html.heex:439
 #, elixir-autogen, elixir-format
 msgid "Version"
 msgstr ""
@@ -432,7 +432,7 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.ex:64
+#: lib/teslamate_web/live/settings_live/index.ex:72
 #, elixir-autogen, elixir-format
 msgid "There was a problem retrieving data from OpenStreetMap. Please try again later."
 msgstr ""
@@ -534,17 +534,17 @@ msgstr ""
 msgid "Streaming API"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:398
+#: lib/teslamate_web/live/settings_live/index.html.heex:464
 #, elixir-autogen, elixir-format
 msgid "Documentation"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:388
+#: lib/teslamate_web/live/settings_live/index.html.heex:454
 #, elixir-autogen, elixir-format
 msgid "GitHub"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:383
+#: lib/teslamate_web/live/settings_live/index.html.heex:449
 #: lib/teslamate_web/templates/layout/root.html.heex:194
 #, elixir-autogen, elixir-format
 msgid "Update available"
@@ -571,7 +571,7 @@ msgstr ""
 msgid "Software Update available (%{version})"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:416
+#: lib/teslamate_web/live/settings_live/index.html.heex:482
 #, elixir-autogen, elixir-format
 msgid "Sign out"
 msgstr ""
@@ -858,4 +858,79 @@ msgstr ""
 #: lib/teslamate_web/live/car_live/summary.ex:140
 #, elixir-autogen, elixir-format
 msgid "VIN %{vin}"
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:370
+#, elixir-autogen, elixir-format
+msgid "Push Notifications"
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:381
+#, elixir-autogen, elixir-format
+msgid "Checking notification support …"
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:384
+#, elixir-autogen, elixir-format
+msgid "This browser does not support push notifications."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:388
+#, elixir-autogen, elixir-format
+msgid "To receive notifications on iPhone or iPad, add TeslaMate to your Home Screen first, then open it from there."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:394
+#, elixir-autogen, elixir-format
+msgid "Notifications are blocked for this site. Allow them in your browser or system settings to continue."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:399
+#, elixir-autogen, elixir-format
+msgid "This device receives TeslaMate alerts."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:401
+#, elixir-autogen, elixir-format
+msgid "Test notification sent."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:405
+#, elixir-autogen, elixir-format
+msgid "Send test notification"
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:408
+#, elixir-autogen, elixir-format
+msgid "Disable notifications"
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:412
+#, elixir-autogen, elixir-format
+msgid "Receive alerts on this device when important vehicle events occur."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:415
+#, elixir-autogen, elixir-format
+msgid "Enable notifications"
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.html.heex:421
+#, elixir-autogen, elixir-format
+msgid "Push notifications are not configured. Set WEB_PUSH_VAPID_PUBLIC_KEY and WEB_PUSH_VAPID_PRIVATE_KEY to enable them."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.ex:133
+#, elixir-autogen, elixir-format
+msgid "The push subscription sent by this browser was rejected."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.ex:147
+#, elixir-autogen, elixir-format
+msgid "Push notifications are working."
+msgstr ""
+
+#: lib/teslamate_web/live/settings_live/index.ex:161
+#, elixir-autogen, elixir-format
+msgid "Could not deliver the test notification."
 msgstr ""

@@ -3,10 +3,12 @@ defmodule TeslaMateWeb.SettingsLive.Index do
 
   require Logger
 
+  alias TeslaMate.Notifications
+  alias TeslaMate.Notifications.Event
   alias TeslaMate.Settings.{GlobalSettings, CarSettings}
   alias TeslaMate.{Settings, Updater, Api}
 
-  on_mount {TeslaMateWeb.InitAssigns, :locale}
+  on_mount({TeslaMateWeb.InitAssigns, :locale})
 
   @impl true
   def mount(_params, %{"settings" => settings}, socket) do
@@ -18,6 +20,12 @@ defmodule TeslaMateWeb.SettingsLive.Index do
       update: Updater.get_update(),
       refreshing_addresses?: nil,
       refresh_error: nil,
+      push_configured?: Notifications.enabled?(),
+      push_public_key: Notifications.vapid_public_key(),
+      push_service_worker_path: Routes.static_path(socket, "/service-worker.js"),
+      push_state: nil,
+      push_error: nil,
+      push_test_sent?: false,
       page_title: gettext("Settings")
     }
 
@@ -106,6 +114,53 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   def handle_event("sign_out", _params, socket) do
     :ok = Api.sign_out()
     {:noreply, redirect(socket, to: Routes.car_path(socket, :index))}
+  end
+
+  def handle_event("push:state", %{"state" => state}, socket) do
+    {:noreply, assign(socket, push_state: state, push_error: nil, push_test_sent?: false)}
+  end
+
+  def handle_event("push:subscribe", params, socket) do
+    case Notifications.create_or_update_subscription(params) do
+      {:ok, _subscription} ->
+        {:noreply, assign(socket, push_error: nil, push_test_sent?: false)}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        Logger.warning("Rejected push subscription: #{inspect(changeset.errors)}")
+
+        {:noreply,
+         assign(socket,
+           push_error: gettext("The push subscription sent by this browser was rejected.")
+         )}
+    end
+  end
+
+  def handle_event("push:unsubscribe", %{"endpoint" => endpoint}, socket) do
+    :ok = Notifications.delete_subscription(endpoint)
+    {:noreply, assign(socket, push_error: nil, push_test_sent?: false)}
+  end
+
+  def handle_event("push:test", %{"endpoint" => endpoint}, socket) do
+    event =
+      Event.new(:test,
+        title: "TeslaMate",
+        body: gettext("Push notifications are working."),
+        url: Routes.car_path(socket, :index)
+      )
+
+    case Notifications.deliver_to(endpoint, event) do
+      :ok ->
+        {:noreply, assign(socket, push_error: nil, push_test_sent?: true)}
+
+      {:error, reason} ->
+        Logger.warning("Test push notification failed: #{inspect(reason)}")
+
+        {:noreply,
+         assign(socket,
+           push_test_sent?: false,
+           push_error: gettext("Could not deliver the test notification.")
+         )}
+    end
   end
 
   @impl true
