@@ -1,0 +1,139 @@
+---
+id: push_notifications
+title: Push Notifications
+sidebar_label: Push Notifications
+---
+
+TeslaMate can send Web Push notifications to browsers and to the installed
+TeslaMate PWA, including iPhone and iPad. No native app, no Apple Developer
+account and no third-party push service are involved: notifications go straight
+from your TeslaMate instance to the push service of the browser you subscribed
+with.
+
+The first event type is **Sentry Mode activity**. The notification subsystem is
+generic, so further event types can be added without touching the transport.
+
+## Requirements
+
+- TeslaMate must be reachable over **HTTPS**. Service Workers and the Push API
+  only work in secure contexts. `http://localhost` works for local testing.
+- On **iOS and iPadOS**, Web Push only works when the site has been added to the
+  Home Screen and is opened from there. Safari tabs cannot receive push
+  notifications. The settings page detects this and says so.
+
+## Configuration
+
+Generate a VAPID key pair once:
+
+```bash
+mix teslamate.web_push.gen_keys
+```
+
+Or, when running a release or the Docker image:
+
+```bash
+docker compose exec teslamate bin/teslamate eval 'TeslaMate.Release.gen_web_push_keys()'
+```
+
+Then set the printed values as environment variables:
+
+```yml
+services:
+  teslamate:
+    environment:
+      - WEB_PUSH_VAPID_PUBLIC_KEY=BN...
+      - WEB_PUSH_VAPID_PRIVATE_KEY=k1...
+      - WEB_PUSH_VAPID_SUBJECT=mailto:you@example.com
+```
+
+:::caution
+Store the key pair permanently and never regenerate it. The keys identify your
+TeslaMate instance to the push services, and every browser subscription is bound
+to them. A new pair silently invalidates all existing subscriptions, and devices
+stop receiving notifications until they subscribe again.
+:::
+
+`WEB_PUSH_VAPID_SUBJECT` must be a `mailto:` or `https:` URI. Push services use
+it to contact the operator if a sender misbehaves.
+
+Push notifications stay disabled while the keys are unset; TeslaMate keeps
+working as before.
+
+## Enabling notifications on a device
+
+1. Open TeslaMate over HTTPS.
+2. On iPhone or iPad: tap **Share → Add to Home Screen**, then open TeslaMate
+   from the Home Screen.
+3. Go to **Settings → Push Notifications** and press **Enable notifications**.
+4. Accept the browser's permission prompt.
+5. Press **Send test notification** and confirm that it arrives, ideally with
+   the device locked.
+
+Repeat this on every device you want notifications on; TeslaMate delivers to all
+of them.
+
+To stop receiving notifications on a device, press **Disable notifications** in
+the same place. Subscriptions that a push service reports as expired or removed
+are deleted automatically, so uninstalling the PWA eventually cleans itself up.
+
+## Sentry Mode notifications
+
+TeslaMate does not consume Tesla's Fleet Telemetry stream, so the
+`SentryModeState` enum with its `Armed`/`Aware`/`Panic` values is not available.
+What the Fleet API reports on every poll is `sentry_mode` (armed or not) and
+`center_display_state`, which is `7` while Sentry Mode records an event — the
+same signal TeslaMate already shows as the "Sentry Mode recording" icon on the
+car page.
+
+A notification is sent when a vehicle goes from _armed_ to _recording_. There is
+no equivalent of the `Panic` state in the polled data, so no separate alarm-level
+notification exists.
+
+Two consequences are worth knowing:
+
+- **Latency is bound by polling.** While Sentry Mode is armed the vehicle is not
+  allowed to sleep and is polled every 30 seconds (60 with the streaming API), so
+  a notification arrives within roughly that window rather than instantly. Very
+  short events can fall between two polls and go unnoticed.
+- **Repeated activity is throttled.** After a notification, further activity for
+  the same vehicle stays quiet for five minutes so that one incident does not
+  produce a burst of notifications.
+
+## Security
+
+TeslaMate assumes it runs on a trusted network or behind an authenticating
+reverse proxy. The endpoints that manage push subscriptions inherit exactly that
+model: they are LiveView events on the settings page and are as reachable as the
+rest of the UI. If your instance is exposed to the internet, put it behind
+authentication as you would anyway.
+
+- The private VAPID key is only ever used server side and is never rendered into
+  a page. The public key is, by design.
+- Subscription keys are stored in the `push_subscriptions` table and are redacted
+  from logs and crash reports.
+- Push payloads are encrypted end-to-end (RFC 8291), so the push service relays
+  the notification without being able to read it.
+
+## Troubleshooting
+
+**The settings page says push notifications are not configured.**
+`WEB_PUSH_VAPID_PUBLIC_KEY` or `WEB_PUSH_VAPID_PRIVATE_KEY` is missing or not a
+valid base64url encoded P-256 key pair.
+
+**The enable button does not appear on iPhone.**
+The page is open in a Safari tab. Add TeslaMate to the Home Screen and open it
+from there.
+
+**Nothing happens when enabling notifications.**
+Check that TeslaMate is served over HTTPS and that `/service-worker.js` is
+reachable. The browser console logs registration failures.
+
+**Test notifications work, Sentry notifications do not.**
+Confirm Sentry Mode is actually armed and that the car page shows the "Sentry
+Mode recording" icon during an event. If it never appears, the vehicle is not
+reporting `center_display_state` and TeslaMate has nothing to react to. Setting
+the log level to debug shows the observed state changes.
+
+**Notifications stopped after a redeploy.**
+The VAPID key pair changed. Set it permanently and subscribe again on each
+device.
