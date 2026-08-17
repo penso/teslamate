@@ -61,13 +61,7 @@ defmodule TeslaMate.Notifications.Sentry.Watcher do
     :ok = call(deps.vehicles, :subscribe_to_summary, [car_id])
 
     if source == :fleet_telemetry do
-      case Keyword.get(opts, :vin) || vin(car_id) do
-        nil ->
-          Logger.warning("No VIN on record, Sentry Mode telemetry will be ignored", car_id: car_id)
-
-        vin ->
-          :ok = FleetTelemetry.subscribe(vin)
-      end
+      subscribe_to_telemetry(car_id, Keyword.get(opts, :vin))
     end
 
     {:ok,
@@ -120,6 +114,16 @@ defmodule TeslaMate.Notifications.Sentry.Watcher do
   defp name(%Summary{display_name: name}, _data) when is_binary(name) and name != "", do: name
   defp name(%Summary{car: %Car{name: name}}, _data) when is_binary(name) and name != "", do: name
   defp name(%Summary{}, %Data{name: name}), do: name
+
+  defp subscribe_to_telemetry(car_id, given_vin) do
+    case given_vin || vin(car_id) do
+      nil ->
+        Logger.warning("No VIN on record, ignoring Sentry Mode telemetry", car_id: car_id)
+
+      vin ->
+        :ok = FleetTelemetry.subscribe(vin)
+    end
+  end
 
   defp vin(car_id) do
     case Log.get_car_by(id: car_id) do
