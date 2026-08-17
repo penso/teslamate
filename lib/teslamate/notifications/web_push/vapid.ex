@@ -98,12 +98,14 @@ defmodule TeslaMate.Notifications.WebPush.Vapid do
 
   # `:crypto.sign/4` returns a DER encoded ECDSA signature, JWS wants the raw
   # concatenation of R and S, each left padded to the curve's key size.
-  defp raw_signature(<<0x30, _length, 0x02, r_length, rest::binary>>) do
+  defp raw_signature(<<0x30, _length, 0x02, rest::binary>>) do
+    # Both lengths are bound within the pattern, immediately before the field
+    # they size, so no value is carried in from an outer scope.
     case rest do
-      <<r::binary-size(r_length), 0x02, s_length, s::binary-size(s_length)>> ->
+      <<r_length, r::binary-size(r_length), 0x02, s_length, s::binary-size(s_length)>> ->
         {:ok, pad(unsigned(r)) <> pad(unsigned(s))}
 
-      _ ->
+      _other ->
         {:error, :invalid_signature}
     end
   end
