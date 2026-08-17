@@ -1,6 +1,8 @@
 defmodule TeslaMate.Notifications.Sentry do
   @moduledoc """
-  Supervises one `Watcher` per vehicle.
+  Supervises the Sentry Mode notification producers: one `Watcher` per vehicle
+  and, when a fleet-telemetry broker is configured, the MQTT ingestion that
+  feeds them.
 
   Like `TeslaMate.Mqtt.PubSub`, the set of vehicles is resolved once at startup;
   the supervisor is restarted together with `TeslaMate.Vehicles` when cars are
@@ -9,7 +11,9 @@ defmodule TeslaMate.Notifications.Sentry do
 
   use Supervisor
 
-  alias __MODULE__.Watcher
+  require Logger
+
+  alias __MODULE__.{FleetTelemetry, Watcher}
   alias TeslaMate.Vehicles
 
   def start_link(opts) do
@@ -18,10 +22,23 @@ defmodule TeslaMate.Notifications.Sentry do
 
   @impl true
   def init(opts) do
-    children =
+    telemetry = Keyword.get(opts, :fleet_telemetry, FleetTelemetry.config())
+    source = if telemetry, do: :fleet_telemetry, else: :polling
+
+    if source == :fleet_telemetry do
+      Logger.info("Sentry Mode notifications will use Fleet Telemetry")
+    end
+
+    watchers =
       opts
       |> Keyword.get_lazy(:car_ids, &car_ids/0)
-      |> Enum.map(&{Watcher, [car_id: &1]})
+      |> Enum.map(&{Watcher, [car_id: &1, source: source]})
+
+    children =
+      case telemetry do
+        nil -> watchers
+        config -> [{FleetTelemetry, config} | watchers]
+      end
 
     Supervisor.init(children, strategy: :one_for_one)
   end

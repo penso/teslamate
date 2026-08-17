@@ -1,25 +1,23 @@
 defmodule TeslaMate.Notifications.Sentry.Watcher do
   @moduledoc """
-  Turns Sentry Mode state changes of a single vehicle into notification events.
+  Turns one vehicle's Sentry Mode state changes into notification events.
 
-  TeslaMate does not consume Tesla's Fleet Telemetry stream, so there is no
-  `SentryModeState` enum to observe. What the Fleet API does report on every
-  poll is
+  The watcher always subscribes to the vehicle's summary, which is where the
+  name and the current geo-fence come from, and never touches the vehicle state
+  machine itself.
 
-    * `sentry_mode` – whether Sentry Mode is armed, and
-    * `center_display_state` – which is `7` while Sentry Mode records an event.
+  Where the Sentry *state* comes from depends on configuration:
 
-  Combining both yields the states below. The transition that matters is
-  `:armed -> :recording`, the equivalent of Fleet Telemetry's `Armed -> Aware`.
+    * `:fleet_telemetry` – `SentryModeState` as reported by a self-hosted
+      [fleet-telemetry](https://github.com/teslamotors/fleet-telemetry) server,
+      broadcast per VIN by `Sentry.FleetTelemetry`. Transitions are exact and
+      arrive within seconds, and `Panic` is reported.
 
-  There is no equivalent of the `Panic` state in the polled data, so no
-  alarm-level event is emitted; inventing one from `center_display_state` alone
-  would be guesswork.
-
-  Note that detection is bounded by the polling interval: while Sentry Mode is
-  armed the vehicle is not allowed to sleep and is polled every 30 seconds (60
-  with the streaming API), so a notification arrives within roughly that window
-  and very short events may fall between two polls.
+    * `:polling` – derived from the polled `sentry_mode` and
+      `center_display_state`. While Sentry Mode is armed the vehicle is not
+      allowed to sleep and is polled every 30 seconds (60 with the streaming
+      API), so detection is bounded by that and short events can fall between
+      two polls. `Panic` is not observable this way.
   """
 
   use GenServer
@@ -28,20 +26,16 @@ defmodule TeslaMate.Notifications.Sentry.Watcher do
 
   import Core.Dependency, only: [call: 3]
 
+  alias TeslaMate.Log
   alias TeslaMate.Log.Car
   alias TeslaMate.Notifications
-  alias TeslaMate.Notifications.Event
+  alias TeslaMate.Notifications.Sentry.{FleetTelemetry, State}
   alias TeslaMate.Vehicles
   alias TeslaMate.Vehicles.Vehicle.Summary
 
-  @recording_display_state 7
-  @default_cooldown :timer.minutes(5)
+  defstruct [:car_id, :deps, :source, :state, :name, :geofence]
 
-  defstruct [:car_id, :deps, :cooldown, :sentry_state, :last_notification]
-
-  alias __MODULE__, as: State
-
-  @type sentry_state :: :unknown | :off | :armed | :recording
+  alias __MODULE__, as: Data
 
   def child_spec(arg) do
     %{
@@ -57,6 +51,7 @@ defmodule TeslaMate.Notifications.Sentry.Watcher do
   @impl true
   def init(opts) do
     car_id = Keyword.fetch!(opts, :car_id)
+    source = Keyword.get(opts, :source, :polling)
 
     deps = %{
       vehicles: Keyword.get(opts, :deps_vehicles, Vehicles),
@@ -65,95 +60,71 @@ defmodule TeslaMate.Notifications.Sentry.Watcher do
 
     :ok = call(deps.vehicles, :subscribe_to_summary, [car_id])
 
+    if source == :fleet_telemetry do
+      case Keyword.get(opts, :vin) || vin(car_id) do
+        nil ->
+          Logger.warning("No VIN on record, Sentry Mode telemetry will be ignored", car_id: car_id)
+
+        vin ->
+          :ok = FleetTelemetry.subscribe(vin)
+      end
+    end
+
     {:ok,
-     %State{
+     %Data{
        car_id: car_id,
        deps: deps,
-       cooldown: Keyword.get(opts, :cooldown, cooldown()),
-       sentry_state: :unknown
+       source: source,
+       state: State.new(Keyword.take(opts, [:aware_cooldown, :panic_cooldown]))
      }}
   end
 
   @impl true
-  def handle_info(%Summary{} = summary, %State{} = state) do
-    {:noreply, handle_summary(summary, state)}
-  end
+  def handle_info(%Summary{} = summary, %Data{} = data) do
+    data = %Data{data | name: name(summary, data), geofence: summary.geofence}
 
-  def handle_info(_message, %State{} = state), do: {:noreply, state}
-
-  defp handle_summary(%Summary{} = summary, %State{sentry_state: previous} = state) do
-    current = sentry_state(summary)
-
-    if current != previous do
-      Logger.debug("Sentry Mode: #{previous} -> #{current}", car_id: state.car_id)
-    end
-
-    state = %State{state | sentry_state: current}
-
-    case {previous, current} do
-      {:armed, :recording} -> notify(summary, state)
-      {_previous, _current} -> state
+    case data.source do
+      :polling -> {:noreply, transition(summary |> State.from_summary(), data)}
+      _other -> {:noreply, data}
     end
   end
 
-  # `:unknown` covers both a vehicle that has not been polled yet and one whose
-  # firmware does not report Sentry Mode. Starting up while a recording is
-  # already in progress must not produce a notification.
-  @spec sentry_state(Summary.t()) :: sentry_state
-  defp sentry_state(%Summary{sentry_mode: nil}), do: :unknown
-  defp sentry_state(%Summary{sentry_mode: false}), do: :off
+  def handle_info({:sentry_mode, sentry_state}, %Data{source: :fleet_telemetry} = data) do
+    {:noreply, transition(sentry_state, data)}
+  end
 
-  defp sentry_state(%Summary{sentry_mode: true, center_display_state: @recording_display_state}),
-    do: :recording
+  def handle_info(_message, %Data{} = data), do: {:noreply, data}
 
-  defp sentry_state(%Summary{sentry_mode: true}), do: :armed
+  defp transition(sentry_state, %Data{} = data) do
+    previous = data.state.sentry_state
 
-  defp notify(%Summary{} = summary, %State{} = state) do
-    now = System.monotonic_time(:millisecond)
+    case State.update(data.state, sentry_state) do
+      {:notify, type, state} ->
+        Logger.info("Sentry Mode: #{previous} -> #{sentry_state}", car_id: data.car_id)
 
-    if throttled?(state, now) do
-      Logger.debug("Sentry Mode: activity notification throttled", car_id: state.car_id)
-      state
-    else
-      event =
-        Event.new(:sentry_activity,
-          car_id: state.car_id,
-          title: "Sentry Mode activity detected",
-          body: body(summary),
-          url: "/",
-          urgency: :high,
-          ttl: 900,
-          metadata: %{name: name(summary), geofence: summary.geofence}
-        )
+        event = State.event(type, car_id: data.car_id, name: data.name, geofence: data.geofence)
 
-      :ok = call(state.deps.notifications, :dispatch, [event])
+        :ok = call(data.deps.notifications, :dispatch, [event])
 
-      %State{state | last_notification: now}
+        %Data{data | state: state}
+
+      {:ignore, state} ->
+        if previous != sentry_state do
+          Logger.debug("Sentry Mode: #{previous} -> #{sentry_state}", car_id: data.car_id)
+        end
+
+        %Data{data | state: state}
     end
   end
 
-  defp throttled?(%State{last_notification: nil}, _now), do: false
-  defp throttled?(%State{cooldown: cooldown}, _now) when cooldown <= 0, do: false
+  defp name(%Summary{display_name: name}, _data) when is_binary(name) and name != "", do: name
+  defp name(%Summary{car: %Car{name: name}}, _data) when is_binary(name) and name != "", do: name
+  defp name(%Summary{}, %Data{name: name}), do: name
 
-  defp throttled?(%State{last_notification: last, cooldown: cooldown}, now),
-    do: now - last < cooldown
-
-  defp body(%Summary{} = summary) do
-    case {name(summary), summary.geofence} do
-      {nil, nil} -> "Your Tesla detected activity while parked."
-      {nil, geofence} -> "Your Tesla detected activity at #{geofence}."
-      {name, nil} -> "#{name} detected activity while parked."
-      {name, geofence} -> "#{name} detected activity at #{geofence}."
+  defp vin(car_id) do
+    case Log.get_car_by(id: car_id) do
+      %Car{vin: vin} -> vin
+      nil -> nil
     end
-  end
-
-  defp name(%Summary{display_name: name}) when is_binary(name) and name != "", do: name
-  defp name(%Summary{car: %Car{name: name}}) when is_binary(name) and name != "", do: name
-  defp name(%Summary{}), do: nil
-
-  defp cooldown do
-    :teslamate
-    |> Application.get_env(TeslaMate.Notifications, [])
-    |> Keyword.get(:sentry_cooldown_ms, @default_cooldown)
   end
 end

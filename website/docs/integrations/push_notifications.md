@@ -78,26 +78,97 @@ are deleted automatically, so uninstalling the PWA eventually cleans itself up.
 
 ## Sentry Mode notifications
 
-TeslaMate does not consume Tesla's Fleet Telemetry stream, so the
-`SentryModeState` enum with its `Armed`/`Aware`/`Panic` values is not available.
-What the Fleet API reports on every poll is `sentry_mode` (armed or not) and
-`center_display_state`, which is `7` while Sentry Mode records an event — the
-same signal TeslaMate already shows as the "Sentry Mode recording" icon on the
-car page.
+TeslaMate can learn about Sentry Mode two ways. It picks the better one
+automatically: if a fleet-telemetry broker is configured it is used, otherwise
+TeslaMate falls back to what the polled Fleet API exposes.
 
-A notification is sent when a vehicle goes from _armed_ to _recording_. There is
-no equivalent of the `Panic` state in the polled data, so no separate alarm-level
-notification exists.
+### Fleet Telemetry (recommended)
 
-Two consequences are worth knowing:
+Tesla's [fleet-telemetry](https://github.com/teslamotors/fleet-telemetry) server
+reports the real `SentryModeState` — `Unknown`, `Off`, `Idle`, `Armed`, `Aware`,
+`Panic`, `Quiet` — on change. TeslaMate reads it through the server's MQTT
+dispatcher, which publishes every signal to
 
-- **Latency is bound by polling.** While Sentry Mode is armed the vehicle is not
-  allowed to sleep and is polled every 30 seconds (60 with the streaming API), so
-  a notification arrives within roughly that window rather than instantly. Very
-  short events can fall between two polls and go unnoticed.
-- **Repeated activity is throttled.** After a notification, further activity for
-  the same vehicle stays quiet for five minutes so that one incident does not
-  produce a burst of notifications.
+```
+<topic_base>/<VIN>/v/<FieldName>
+```
+
+with the JSON encoded value as payload. No protobuf decoding is involved, and a
+dedicated MQTT connection is used, so this works whether or not TeslaMate's own
+MQTT integration is enabled.
+
+Configure the fleet-telemetry server with the MQTT dispatcher and subscribe the
+vehicle to the `SentryMode` field:
+
+```json
+{
+  "mqtt": {
+    "broker": "mosquitto:1883",
+    "client_id": "fleet-telemetry",
+    "topic_base": "telemetry",
+    "qos": 1
+  },
+  "records": { "V": ["mqtt"] }
+}
+```
+
+Then point TeslaMate at the same broker:
+
+```yml
+services:
+  teslamate:
+    environment:
+      - FLEET_TELEMETRY_MQTT_HOST=mosquitto
+      - FLEET_TELEMETRY_MQTT_TOPIC_BASE=telemetry
+```
+
+TeslaMate subscribes to `<topic_base>/+/v/SentryMode` only, and matches messages
+to cars by VIN. Both the prefixed value (`"SentryModeStateAware"`, sent when the
+vehicle configuration has `prefer_typed` set) and the bare value (`"Aware"`) are
+accepted.
+
+With this source, notifications arrive within seconds of the transition and
+`Panic` produces a distinct, higher priority alarm notification.
+
+Note that setting this up is real work outside TeslaMate: fleet-telemetry needs
+a publicly reachable HTTPS endpoint with a valid certificate, a Tesla partner
+registration, and a `fleet_telemetry_config` pushed to each vehicle. See the
+[fleet-telemetry README](https://github.com/teslamotors/fleet-telemetry).
+
+### Polled fallback
+
+Without a fleet-telemetry broker, TeslaMate uses what the Fleet API returns on
+every poll: `sentry_mode` (armed or not) and `center_display_state`, which is
+`7` while Sentry Mode records an event — the same signal TeslaMate already shows
+as the "Sentry Mode recording" icon on the car page. That yields `off`, `armed`
+and `aware`; `panic` is not observable, so no alarm notification exists on this
+path.
+
+Latency is bound by polling: while Sentry Mode is armed the vehicle is not
+allowed to sleep and is polled every 30 seconds (60 with the streaming API), so
+a notification arrives within roughly that window rather than instantly, and
+very short events can fall between two polls.
+
+### Transitions and throttling
+
+Both sources share the same rules. A notification is sent when a vehicle goes
+
+- from `Armed` to `Aware` — activity detected, or
+- from any known state to `Panic` — the alarm went off.
+
+Coming out of `Unknown` never notifies, which is what stops a restart, or a
+retained MQTT message replayed on reconnect, from announcing an incident that is
+already over.
+
+Activity notifications are throttled to one per vehicle every five minutes so
+that a single incident does not produce a burst. Alarms bypass that and are only
+deduplicated over a few seconds. Both are configurable:
+
+```elixir
+config :teslamate, TeslaMate.Notifications.Sentry,
+  aware_cooldown_ms: :timer.minutes(5),
+  panic_cooldown_ms: :timer.seconds(10)
+```
 
 ## Security
 
