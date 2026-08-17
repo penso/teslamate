@@ -41,7 +41,9 @@ defmodule TeslaMate.Notifications.SubscriptionsTest do
     end
 
     test "replaces the keys of a known endpoint instead of duplicating it" do
-      other = String.replace(@p256dh, "BCVxsr7N", "BAVxsr7N")
+      # What a browser hands out after re-subscribing: same endpoint, new keys.
+      {public, _private} = :crypto.generate_key(:ecdh, :prime256v1)
+      other = Base.url_encode64(public, padding: false)
 
       assert {:ok, %Subscription{id: id}} = Notifications.create_or_update_subscription(attrs())
 
