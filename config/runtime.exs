@@ -204,6 +204,11 @@ if config_env() != :test do
     import_directory: System.get_env("IMPORT_DIR", "import") |> Util.validate_import_dir()
 end
 
+config :teslamate, TeslaMate.Notifications.WebPush,
+  vapid_public_key: System.get_env("WEB_PUSH_VAPID_PUBLIC_KEY"),
+  vapid_private_key: System.get_env("WEB_PUSH_VAPID_PRIVATE_KEY"),
+  vapid_subject: System.get_env("WEB_PUSH_VAPID_SUBJECT")
+
 config :teslamate, :srtm_cache, System.get_env("SRTM_CACHE", ".srtm_cache")
 
 config :teslamate, TeslaMate.Vault, key: Util.get_env("ENCRYPTION_KEY", test: "secret")
