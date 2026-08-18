@@ -44,13 +44,17 @@ defmodule TeslaMate.Notifications.Subscriptions do
   Accepts the payload shape produced by `PushSubscription.toJSON()`, i.e.
   `%{"endpoint" => ..., "keys" => %{"p256dh" => ..., "auth" => ...}}`. Only
   known fields are read; anything else in `attrs` is ignored.
+
+  `enabled` is only ever set when the subscription is first stored. Browsers
+  re-send their subscription whenever the settings page is opened, so replacing
+  it would undo `disable/1` behind whoever called it.
   """
   @spec create_or_update(map) :: {:ok, Subscription.t()} | {:error, Ecto.Changeset.t()}
   def create_or_update(attrs) when is_map(attrs) do
     %Subscription{}
     |> Subscription.changeset(normalize(attrs))
     |> Repo.insert(
-      on_conflict: {:replace, [:p256dh, :auth, :user_agent, :enabled, :updated_at]},
+      on_conflict: {:replace, [:p256dh, :auth, :user_agent, :updated_at]},
       conflict_target: :endpoint
     )
   end

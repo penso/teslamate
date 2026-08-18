@@ -84,10 +84,14 @@ defmodule TeslaMate.Notifications.Subscription do
     end)
   end
 
+  # Cuts on a codepoint boundary. The length is a sanity cap rather than a
+  # column limit, but splitting a multi-byte character mid-way would leave
+  # invalid UTF-8 – which `cast` has already waved through, and which Postgres
+  # then rejects by raising rather than by failing the changeset.
   defp truncate(changeset, field, max) do
     case get_change(changeset, field) do
       value when is_binary(value) and byte_size(value) > max ->
-        put_change(changeset, field, binary_part(value, 0, max))
+        put_change(changeset, field, String.slice(value, 0, max))
 
       _ ->
         changeset

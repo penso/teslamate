@@ -122,6 +122,29 @@ defmodule TeslaMate.Notifications.SubscriptionsTest do
 
       assert byte_size(user_agent) == 255
     end
+
+    test "truncates on a character boundary" do
+      # Three bytes per character, so a cut by byte count lands inside one and
+      # leaves a string Postgres refuses – by raising, not by failing the
+      # changeset. The endpoint is client controlled, so this is reachable.
+      assert {:ok, %Subscription{user_agent: user_agent}} =
+               Notifications.create_or_update_subscription(
+                 attrs(%{"user_agent" => String.duplicate("あ", 500)})
+               )
+
+      assert String.valid?(user_agent)
+      assert String.length(user_agent) == 255
+    end
+
+    test "does not re-enable a disabled subscription" do
+      assert {:ok, _} = Notifications.create_or_update_subscription(attrs())
+      :ok = Notifications.disable_subscription(@endpoint_url)
+
+      # What every browser does when the settings page is opened.
+      assert {:ok, _} = Notifications.create_or_update_subscription(attrs())
+
+      assert %Subscription{enabled: false} = Notifications.get_subscription(@endpoint_url)
+    end
   end
 
   describe "listing" do
