@@ -22,7 +22,7 @@ defmodule TeslaMateWeb.SettingsLive.Index do
       refresh_error: nil,
       push_configured?: Notifications.enabled?(),
       push_public_key: Notifications.vapid_public_key(),
-      push_service_worker_path: Routes.static_path(socket, "/service-worker.js"),
+      push_service_worker_path: service_worker_path(socket),
       push_state: nil,
       push_error: nil,
       push_test_sent?: false,
@@ -196,6 +196,15 @@ defmodule TeslaMateWeb.SettingsLive.Index do
                           |> Enum.sort_by(&elem(&1, 0))
 
   defp supported_ui_languages, do: @supported_ui_languages
+
+  # Deliberately not `Routes.static_path/2`, which digests: the digested name is
+  # not one of `TeslaMateWeb.static_paths/0`, so `Plug.Static` would let the
+  # request fall through to the router and 404 in every released build. A stable
+  # URL is also what lets a browser update a service worker in place rather than
+  # register a second one on every release. `path/1` still applies URL_PATH.
+  defp service_worker_path(socket) do
+    socket.endpoint.path("/service-worker.js")
+  end
 
   defp addresses_migrated? do
     alias TeslaMate.Log.{Drive, ChargingProcess}
