@@ -51,6 +51,27 @@ export function urlBase64ToUint8Array(base64String) {
   return output;
 }
 
+// A subscription is bound for its lifetime to the VAPID key it was created
+// with, so a rotated key pair leaves the browser holding one the server can no
+// longer push to. Push services answer those with a 403, which is deliberately
+// not a status that retires a subscription, so comparing the keys here is the
+// only thing that ever notices.
+export function matchesKey(subscription, key) {
+  const actual =
+    subscription.options && subscription.options.applicationServerKey;
+
+  // Nothing to compare against: assume it matches rather than resubscribe in a
+  // loop on a browser that does not report the key back.
+  if (!actual) return true;
+
+  const expected = urlBase64ToUint8Array(key);
+  const bytes = new Uint8Array(actual);
+
+  return (
+    bytes.length === expected.length && bytes.every((b, i) => b === expected[i])
+  );
+}
+
 export function registerServiceWorker(path = SERVICE_WORKER_PATH) {
   if (!("serviceWorker" in navigator)) return Promise.resolve(null);
 
@@ -86,6 +107,13 @@ export const PushNotifications = {
     this.refresh();
   },
 
+  // A reconnect re-mounts the LiveView with no push state, and `mounted` does
+  // not run again for an element that was never removed – so without this the
+  // section stays on "Checking notification support …" until a page reload.
+  reconnected() {
+    this.refresh();
+  },
+
   vapidPublicKey() {
     return this.el.dataset.vapidPublicKey;
   },
@@ -110,6 +138,35 @@ export const PushNotifications = {
     this.pushEvent("push:state", { state, endpoint });
   },
 
+  subscribe(registration, key) {
+    return registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(key),
+    });
+  },
+
+  // Drops a subscription on both sides. Returns null so that it reads as the
+  // replacement for the subscription that was there.
+  async discard(subscription) {
+    const { endpoint } = subscription;
+
+    await subscription.unsubscribe();
+    this.pushEvent("push:unsubscribe", { endpoint });
+
+    return null;
+  },
+
+  // Trades a subscription the server can no longer push to for a usable one.
+  // Only ever reached with permission already granted, since a subscription
+  // could not exist otherwise.
+  async resubscribe(registration, subscription, key) {
+    console.info("[push] the VAPID key changed, subscribing again");
+
+    await this.discard(subscription);
+
+    return this.subscribe(registration, key);
+  },
+
   async refresh() {
     if (!isSupported()) {
       return this.report(
@@ -128,7 +185,18 @@ export const PushNotifications = {
 
       if (!registration) return this.report(ERROR);
 
-      const subscription = await registration.pushManager.getSubscription();
+      const key = this.vapidPublicKey();
+      let subscription = await registration.pushManager.getSubscription();
+
+      // Replace a subscription the server's current VAPID key can no longer
+      // push to. An absent one is left absent: that is someone having pressed
+      // Disable, and taking a new one here would quietly undo it.
+      if (subscription && key && !matchesKey(subscription, key)) {
+        subscription =
+          Notification.permission === "granted"
+            ? await this.resubscribe(registration, subscription, key)
+            : await this.discard(subscription);
+      }
 
       if (subscription) {
         // Re-send it: the browser keeps subscriptions across server restarts
@@ -169,12 +237,13 @@ export const PushNotifications = {
       );
       await navigator.serviceWorker.ready;
 
-      const subscription =
-        (await registration.pushManager.getSubscription()) ||
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(key),
-        }));
+      let subscription = await registration.pushManager.getSubscription();
+
+      if (subscription && !matchesKey(subscription, key)) {
+        subscription = await this.resubscribe(registration, subscription, key);
+      } else if (!subscription) {
+        subscription = await this.subscribe(registration, key);
+      }
 
       this.store(subscription);
       this.report(SUBSCRIBED, subscription.endpoint);
