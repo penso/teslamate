@@ -31,6 +31,7 @@ defmodule TeslaMate.Application do
           TeslaMateWeb.Endpoint,
           TeslaMate.Terrain,
           TeslaMate.Vehicles,
+          TeslaMate.Notifications.Supervisor,
           if(mqtt_config != nil, do: {TeslaMate.Mqtt, mqtt_config}),
           TeslaMate.Repair
         ]
@@ -46,6 +47,7 @@ defmodule TeslaMate.Application do
           {Phoenix.PubSub, name: TeslaMate.PubSub},
           TeslaMateWeb.Endpoint,
           {TeslaMate.Terrain, disabled: true},
+          {TeslaMate.Notifications.Supervisor, sentry: false},
           {TeslaMate.Repair, limit: 250},
           {TeslaMate.Import, directory: import_directory}
         ]

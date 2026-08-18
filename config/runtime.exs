@@ -204,6 +204,24 @@ if config_env() != :test do
     import_directory: System.get_env("IMPORT_DIR", "import") |> Util.validate_import_dir()
 end
 
+if host = System.get_env("FLEET_TELEMETRY_MQTT_HOST") do
+  config :teslamate, :fleet_telemetry_mqtt,
+    host: host,
+    port: System.get_env("FLEET_TELEMETRY_MQTT_PORT") |> Util.to_integer(),
+    username: System.get_env("FLEET_TELEMETRY_MQTT_USERNAME"),
+    password: System.get_env("FLEET_TELEMETRY_MQTT_PASSWORD"),
+    tls: System.get_env("FLEET_TELEMETRY_MQTT_TLS") == "true",
+    accept_invalid_certs:
+      System.get_env("FLEET_TELEMETRY_MQTT_TLS_ACCEPT_INVALID_CERTS") == "true",
+    ipv6: System.get_env("FLEET_TELEMETRY_MQTT_IPV6") == "true",
+    topic_base: System.get_env("FLEET_TELEMETRY_MQTT_TOPIC_BASE", "telemetry")
+end
+
+config :teslamate, TeslaMate.Notifications.WebPush,
+  vapid_public_key: System.get_env("WEB_PUSH_VAPID_PUBLIC_KEY"),
+  vapid_private_key: System.get_env("WEB_PUSH_VAPID_PRIVATE_KEY"),
+  vapid_subject: System.get_env("WEB_PUSH_VAPID_SUBJECT")
+
 config :teslamate, :srtm_cache, System.get_env("SRTM_CACHE", ".srtm_cache")
 
 config :teslamate, TeslaMate.Vault, key: Util.get_env("ENCRYPTION_KEY", test: "secret")

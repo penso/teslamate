@@ -1,3 +1,9 @@
+[default]
+# Long base64url literals are key material, not prose. The Web Push tests embed
+# the P-256 keys of the RFC 8291 test vector, which happen to contain sequences
+# that read as typos.
+extend-ignore-re = ['"[A-Za-z0-9_-]{32,}"']
+
 [default.extend-words]
 mosquitto = "mosquitto"
 HASS = "HASS"

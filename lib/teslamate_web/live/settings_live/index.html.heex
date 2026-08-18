@@ -366,6 +366,72 @@
 </.form>
 
 <div class="columns is-mobile is-centered">
+  <div class="column">
+    <h2 class="title is-4">{gettext("Push Notifications")}</h2>
+
+    <div
+      id="push-notifications"
+      phx-hook="PushNotifications"
+      data-vapid-public-key={@push_public_key}
+      data-service-worker-path={@push_service_worker_path}
+    >
+      <%= if @push_configured? do %>
+        <%= case @push_state do %>
+          <% nil -> %>
+            <p class="has-text-grey">{gettext("Checking notification support …")}</p>
+          <% "unsupported" -> %>
+            <p class="has-text-grey">
+              {gettext("This browser does not support push notifications.")}
+            </p>
+          <% "requires_home_screen_install" -> %>
+            <p class="has-text-grey">
+              {gettext(
+                "To receive notifications on iPhone or iPad, add TeslaMate to your Home Screen first, then open it from there."
+              )}
+            </p>
+          <% "permission_denied" -> %>
+            <p class="has-text-grey">
+              {gettext(
+                "Notifications are blocked for this site. Allow them in your browser or system settings to continue."
+              )}
+            </p>
+          <% "subscribed" -> %>
+            <p>{gettext("This device receives TeslaMate alerts.")}</p>
+            <%= if @push_test_sent? do %>
+              <p class="has-text-success">{gettext("Test notification sent.")}</p>
+            <% end %>
+            <div class="buttons">
+              <button class="button is-small is-info is-outlined" data-push-action="test">
+                {gettext("Send test notification")}
+              </button>
+              <button class="button is-small is-danger is-outlined" data-push-action="disable">
+                {gettext("Disable notifications")}
+              </button>
+            </div>
+          <% _ -> %>
+            <p>{gettext("Receive alerts on this device when important vehicle events occur.")}</p>
+            <div class="buttons">
+              <button class="button is-small is-success is-outlined" data-push-action="enable">
+                {gettext("Enable notifications")}
+              </button>
+            </div>
+        <% end %>
+      <% else %>
+        <p class="has-text-grey">
+          {gettext(
+            "Push notifications are not configured. Set WEB_PUSH_VAPID_PUBLIC_KEY and WEB_PUSH_VAPID_PRIVATE_KEY to enable them."
+          )}
+        </p>
+      <% end %>
+
+      <%= if @push_error do %>
+        <p class="has-text-danger">{@push_error}</p>
+      <% end %>
+    </div>
+  </div>
+</div>
+
+<div class="columns is-mobile is-centered">
   <div class="column is-narrow table-container">
     <table class="about table is-narrow">
       <tbody>

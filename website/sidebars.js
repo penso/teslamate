@@ -48,6 +48,7 @@ module.exports = {
         "integrations/home_assistant",
         "integrations/mqtt",
         "integrations/Node-RED",
+        "integrations/push_notifications",
       ],
     },
     {
