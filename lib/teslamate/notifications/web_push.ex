@@ -16,13 +16,31 @@ defmodule TeslaMate.Notifications.WebPush do
   # Push services keep the message for this long if the device is unreachable.
   @gone_statuses [404, 410]
 
+  # Devices are delivered to concurrently: they sit behind different push
+  # services, and one of them stalling until `Client.Finch`'s receive timeout
+  # must not hold up an alarm to every device queued behind it.
+  #
+  # The timeout is a backstop above everything the client already bounds itself
+  # by – waiting for the pool, connecting, and `Client.Finch`'s receive timeout –
+  # so that it is the client that gives up on a stalled push service, and its
+  # `410` handling still gets to retire the subscription.
+  @max_concurrency 10
+  @delivery_timeout :timer.seconds(60)
+
   @impl true
   def enabled?, do: Vapid.configured?()
 
   @impl true
   def deliver(%Event{} = event) do
     if enabled?() do
-      Subscriptions.list_enabled() |> Enum.each(&deliver_to(&1, event))
+      Subscriptions.list_enabled()
+      |> Task.async_stream(&deliver_to(&1, event),
+        max_concurrency: @max_concurrency,
+        ordered: false,
+        timeout: @delivery_timeout,
+        on_timeout: :kill_task
+      )
+      |> Stream.run()
     end
 
     :ok
