@@ -49,8 +49,9 @@ services:
 :::caution
 Store the key pair permanently and never regenerate it. The keys identify your
 TeslaMate instance to the push services, and every browser subscription is bound
-to them. A new pair silently invalidates all existing subscriptions, and devices
-stop receiving notifications until they subscribe again.
+to them. A new pair invalidates every existing subscription: each device only
+starts receiving notifications again once its settings page has been opened,
+which is where TeslaMate notices the change and subscribes again.
 :::
 
 `WEB_PUSH_VAPID_SUBJECT` must be a `mailto:` or `https:` URI. Push services use
@@ -78,9 +79,12 @@ are deleted automatically, so uninstalling the PWA eventually cleans itself up.
 
 ## Sentry Mode notifications
 
-TeslaMate can learn about Sentry Mode two ways. It picks the better one
-automatically: if a fleet-telemetry broker is configured it is used, otherwise
-TeslaMate falls back to what the polled Fleet API exposes.
+TeslaMate can learn about Sentry Mode two ways, and picks the better one per
+vehicle. A car uses Fleet Telemetry from the moment it actually streams its
+state; until then, and again if it falls silent for half an hour, TeslaMate
+watches it through the polled Fleet API instead. So configuring a broker never
+takes a car out of watch, whether it is an older one in a mixed fleet or simply
+one whose VIN TeslaMate does not know yet.
 
 ### Fleet Telemetry (recommended)
 
@@ -137,8 +141,8 @@ registration, and a `fleet_telemetry_config` pushed to each vehicle. See the
 
 ### Polled fallback
 
-Without a fleet-telemetry broker, TeslaMate uses what the Fleet API returns on
-every poll: `sentry_mode` (armed or not) and `center_display_state`, which is
+For a vehicle that does not stream telemetry, TeslaMate uses what the Fleet API
+returns on every poll: `sentry_mode` (armed or not) and `center_display_state`, which is
 `7` while Sentry Mode records an event — the same signal TeslaMate already shows
 as the "Sentry Mode recording" icon on the car page. That yields `off`, `armed`
 and `aware`; `panic` is not observable, so no alarm notification exists on this
@@ -206,5 +210,7 @@ reporting `center_display_state` and TeslaMate has nothing to react to. Setting
 the log level to debug shows the observed state changes.
 
 **Notifications stopped after a redeploy.**
-The VAPID key pair changed. Set it permanently and subscribe again on each
-device.
+The VAPID key pair changed, which invalidates every subscription taken with the
+old one. Set the pair permanently, then open the settings page on each device:
+TeslaMate notices the mismatch and subscribes again on the spot. Until a device
+has been opened once, it receives nothing.
