@@ -3,8 +3,9 @@ defmodule TeslaMate.Notifications.Supervisor do
   Supervises everything the notification subsystem needs at runtime: the task
   supervisor delivery runs in, and the per-vehicle event producers.
 
-  Must be started after `TeslaMate.Vehicles`, whose processes the producers
-  subscribe to.
+  Starts after `TeslaMate.Vehicles`, whose summaries the producers subscribe to,
+  but does not depend on it having any: the producers track it as it is
+  restarted.
   """
 
   use Supervisor
@@ -20,7 +21,7 @@ defmodule TeslaMate.Notifications.Supervisor do
     children =
       [
         {Task.Supervisor, name: TeslaMate.Notifications.TaskSupervisor},
-        if(Keyword.get(opts, :sentry, true), do: {Sentry, Keyword.take(opts, [:car_ids])})
+        if(Keyword.get(opts, :sentry, true), do: {Sentry, Keyword.delete(opts, :sentry)})
       ]
       |> Enum.reject(&is_nil/1)
 
