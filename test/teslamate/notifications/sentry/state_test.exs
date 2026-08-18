@@ -114,6 +114,22 @@ defmodule TeslaMate.Notifications.Sentry.StateTest do
     end
   end
 
+  describe "readings that say nothing" do
+    test "an unknown reading does not erase what is known" do
+      # A sleeping or offline vehicle polls as `sentry_mode: nil`, and it can do
+      # so between arming and the alarm going off. Recording that as a state
+      # would make the alarm look like the first thing ever seen, and first
+      # sightings never notify.
+      assert run([:armed, :unknown, :panic]) == [:sentry_panic]
+      assert run([:armed, :unknown, :aware]) == [:sentry_aware]
+    end
+
+    test "an unknown reading leaves the recorded state alone" do
+      assert {:ignore, %State{sentry_state: :armed} = armed} = State.update(new([]), :armed, 0)
+      assert {:ignore, %State{sentry_state: :armed}} = State.update(armed, :unknown, 0)
+    end
+  end
+
   describe "throttling" do
     test "activity is throttled for the cooldown" do
       state = State.new(aware_cooldown: 60_000, panic_cooldown: 0)

@@ -106,11 +106,21 @@ defmodule TeslaMate.Notifications.Sentry.State do
 
   Coming from `:unknown` never notifies. That is what keeps a restart – or a
   retained MQTT message replayed on reconnect – from announcing an incident
-  that is already over.
+  that is already over. Going *to* `:unknown` is not recorded at all, so a
+  vehicle that stops reporting keeps the state it last had rather than losing
+  the next transition to that same rule.
   """
   @spec update(t, sentry_state, integer) ::
           {:notify, event_type, t} | {:ignore, t}
-  def update(%__MODULE__{sentry_state: previous} = state, next, now \\ monotonic_now()) do
+  def update(state, next, now \\ monotonic_now())
+
+  # `:unknown` is the absence of a reading rather than a state of its own: a
+  # sleeping vehicle polls as `sentry_mode: nil`, and telemetry has an `Unknown`
+  # of its own. Recording it would make the next real reading look like a first
+  # sighting, which never notifies – swallowing the alarm it was leading up to.
+  def update(%__MODULE__{} = state, :unknown, _now), do: {:ignore, state}
+
+  def update(%__MODULE__{sentry_state: previous} = state, next, now) do
     state = %__MODULE__{state | sentry_state: next}
 
     case event_type(previous, next) do
