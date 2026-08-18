@@ -1,6 +1,7 @@
 defmodule TeslaMate.Notifications.Sentry.WatcherTest do
   use ExUnit.Case, async: true
 
+  alias TeslaMate.Locations.GeoFence
   alias TeslaMate.Log.Car
   alias TeslaMate.Notifications.Event
   alias TeslaMate.Notifications.Sentry.{FleetTelemetry, Watcher}
@@ -67,14 +68,18 @@ defmodule TeslaMate.Notifications.Sentry.WatcherTest do
     test "includes the geo-fence" do
       pid = start_watcher(:polled_geofence)
 
+      # What a summary actually carries is the whole geo-fence, not its name.
+      geofence = %GeoFence{id: 1, name: "Home"}
+
       :ok =
         feed(pid, [
-          summary(sentry_mode: true, center_display_state: 0, geofence: "Home"),
-          summary(sentry_mode: true, center_display_state: 7, geofence: "Home")
+          summary(sentry_mode: true, center_display_state: 0, geofence: geofence),
+          summary(sentry_mode: true, center_display_state: 7, geofence: geofence)
         ])
 
       assert_receive {NotificationsMock, {:dispatch, %Event{} = event}}
       assert event.body == "Model Y detected activity at Home."
+      assert event.metadata.geofence == "Home"
     end
 
     test "starting up mid-recording stays silent" do
@@ -107,11 +112,14 @@ defmodule TeslaMate.Notifications.Sentry.WatcherTest do
       vin = "5YJ000000000FT001"
       pid = start_watcher(:telemetry, source: :fleet_telemetry, vin: vin)
 
-      # A summary that would mean "recording" under polling must not notify.
-      :ok = feed(pid, [armed(), recording()])
+      :ok = FleetTelemetry.broadcast(vin, :armed)
+      _state = :sys.get_state(pid)
+
+      # A summary that would mean "recording" under polling must not notify
+      # now that the vehicle is known to stream its state.
+      :ok = feed(pid, [recording()])
       refute_receive {NotificationsMock, {:dispatch, %Event{}}}
 
-      :ok = FleetTelemetry.broadcast(vin, :armed)
       :ok = FleetTelemetry.broadcast(vin, :aware)
       _state = :sys.get_state(pid)
 
@@ -119,11 +127,39 @@ defmodule TeslaMate.Notifications.Sentry.WatcherTest do
       assert event.body == "Model Y detected activity while parked."
     end
 
+    test "watches a vehicle that never streams through polling" do
+      # An older car in a mixed fleet, or one with no VIN on record. Configuring
+      # a broker must not take it out of watch, silently, forever.
+      pid = start_watcher(:telemetry_absent, source: :fleet_telemetry, vin: "5YJ000000000FT005")
+
+      :ok = feed(pid, [armed(), recording()])
+
+      assert_receive {NotificationsMock, {:dispatch, %Event{type: :sentry_aware}}}
+    end
+
+    test "goes back to polling when the stream falls silent" do
+      vin = "5YJ000000000FT006"
+
+      pid =
+        start_watcher(:telemetry_stale,
+          source: :fleet_telemetry,
+          vin: vin,
+          telemetry_grace: 0
+        )
+
+      :ok = FleetTelemetry.broadcast(vin, :off)
+      _state = :sys.get_state(pid)
+
+      :ok = feed(pid, [armed(), recording()])
+
+      assert_receive {NotificationsMock, {:dispatch, %Event{type: :sentry_aware}}}
+    end
+
     test "reports an alarm" do
       vin = "5YJ000000000FT002"
       pid = start_watcher(:telemetry_panic, source: :fleet_telemetry, vin: vin)
 
-      :ok = feed(pid, [summary(sentry_mode: true, geofence: "Work")])
+      :ok = feed(pid, [summary(sentry_mode: true, geofence: %GeoFence{id: 2, name: "Work"})])
 
       :ok = FleetTelemetry.broadcast(vin, :armed)
       :ok = FleetTelemetry.broadcast(vin, :panic)

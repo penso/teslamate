@@ -3,6 +3,7 @@ defmodule TeslaMate.Vehicles.Vehicle.Summary do
 
   alias TeslaApi.Vehicle.State.{Drive, Charge, VehicleConfig, VehicleState}
   alias TeslaApi.Vehicle
+  alias TeslaMate.Locations.GeoFence
   alias TeslaMate.Log.Car
 
   @type t :: %__MODULE__{
@@ -46,7 +47,7 @@ defmodule TeslaMate.Vehicles.Vehicle.Summary do
           update_version: String.t() | nil,
           update_status: String.t() | nil,
           is_user_present: boolean() | nil,
-          geofence: String.t() | nil,
+          geofence: %GeoFence{} | nil,
           model: String.t() | nil,
           trim_badging: String.t() | nil,
           exterior_color: String.t() | nil,
